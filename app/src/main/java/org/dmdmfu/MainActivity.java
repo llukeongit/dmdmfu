@@ -242,12 +242,32 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 21) {
             policyButton("Disable screen capture", "Enable screen capture", () -> dpm.getScreenCaptureDisabled(admin), v -> dpm.setScreenCaptureDisabled(admin, v), isOwner());
         }
-        if (Build.VERSION.SDK_INT >= 23) {
+        if (Build.VERSION.SDK_INT >= 34) {
             policyButton("Disable status bar", "Enable status bar", () -> dpm.isStatusBarDisabled(), v -> dpm.setStatusBarDisabled(admin, v), isOwner());
-            policyButton("Disable keyguard", "Enable keyguard", () -> dpm.isKeyguardDisabled(this), v -> dpm.setKeyguardDisabled(admin, v), isOwner());
+        } else if (Build.VERSION.SDK_INT >= 23) {
+            message("Status-bar restriction can be set on this Android version, but reliable state inspection is only available from API 34; control is omitted to avoid an unsafe toggle.");
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
+            heading("Keyguard");
+            message("Disabling the keyguard weakens device security and may have no effect while a secure screen lock is configured. Use only on a dedicated, managed kiosk device.");
+            button("Disable keyguard", () -> {
+                try {
+                    boolean ok = dpm.setKeyguardDisabled(admin, true);
+                    Toast.makeText(this, ok ? "Keyguard policy applied" : "Android could not disable keyguard (a secure lock may be set)", Toast.LENGTH_LONG).show();
+                } catch (Exception e) { toastError(e); }
+            });
+            button("Re-enable keyguard", () -> {
+                try { dpm.setKeyguardDisabled(admin, false); Toast.makeText(this, "Keyguard re-enabled", Toast.LENGTH_LONG).show(); }
+                catch (Exception e) { toastError(e); }
+            });
+            if (!isOwner()) {
+                // Keep device-wide keyguard operations unavailable until proper ownership is provisioned.
+                int start = content.getChildCount() - 2;
+                for (int i = start; i < content.getChildCount(); i++) content.getChildAt(i).setEnabled(false);
+            }
         }
         if (Build.VERSION.SDK_INT >= 30) {
-            policyButton("Disable automatic time", "Enable automatic time", () -> !dpm.getAutoTimeEnabled(), v -> dpm.setAutoTimeEnabled(admin, !v), isOwner());
+            policyButton("Disable automatic time", "Enable automatic time", () -> !dpm.getAutoTimeEnabled(admin), v -> dpm.setAutoTimeEnabled(admin, !v), isOwner());
         }
         heading("Other useful Enterprise APIs");
         message("Available for future modules: managed configurations, app allow/deny lists, lock-task/kiosk mode, persistent preferred activities, cross-profile intent filters, password quality and expiration policies, key/certificate installation, Wi-Fi configuration, delegated scopes, organization-owned profile controls, and security logging. Each API has Android-version and owner-role restrictions.");
