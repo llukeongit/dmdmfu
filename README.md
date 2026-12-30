@@ -9,8 +9,7 @@ DMDMFU is an open-source Android Device Policy Controller (DPC) prototype. Its g
 ## Current implementation
 
 - Java Android application with no third-party runtime dependencies.
-- **GMS tab:** identifies Google packages and offers hide/unhide controls when enrolled as device owner or profile owner.
-- **Packages tab:** lists installed apps, labels system/user packages, opens launchable apps, and exposes policy-backed hide/unhide where permitted.
+- **Packages tab:** combines all installed packages and Google/GMS components in one searchable list, with All/GMS/System/User filters. Google packages are clearly tagged. Each package has a three-dot menu with Open app, App details, Copy package ID, and policy-backed Hide/Unhide where permitted.
 - **Installer tab:** picks an APK through Android's Storage Access Framework and hands it to Android's trusted package installer for user confirmation.
 - **Enterprise tab:** reports enrollment and exposes device-owner controls for screen-capture restriction, status-bar restriction, keyguard restriction, and automatic-time policy on supported Android versions.
 - Manually triggered GitHub Actions workflow builds a debug APK.
