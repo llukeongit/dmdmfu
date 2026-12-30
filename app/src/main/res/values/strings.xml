@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DMDMFU</string>
+    <string name="admin_description">Allows DMDMFU to manage application availability when enrolled as device or profile owner.</string>
+</resources>
