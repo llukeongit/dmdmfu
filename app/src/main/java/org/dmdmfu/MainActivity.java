@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -12,6 +14,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.PopupMenu;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -29,6 +33,8 @@ public class MainActivity extends Activity {
     private TextView status;
     private int page = 0;
     private Uri selectedApk;
+    private EditText packageSearch;
+    private int packageFilter = 0;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -49,7 +55,6 @@ public class MainActivity extends Activity {
         root.addView(status);
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        addTab(tabs, "GMS", 0);
         addTab(tabs, "Packages", 1);
         addTab(tabs, "Installer", 2);
         addTab(tabs, "Enterprise", 3);
@@ -91,8 +96,7 @@ public class MainActivity extends Activity {
     private void showPage(int target) {
         page = target;
         content.removeAllViews();
-        if (target == 0) showGooglePackages();
-        else if (target == 1) showAllPackages();
+        if (target == 1) showAllPackages();
         else if (target == 2) showInstaller();
         else showEnterprise();
     }
@@ -131,58 +135,127 @@ public class MainActivity extends Activity {
         return p.startsWith("com.google.") || p.equals("com.android.vending");
     }
 
-    private void showGooglePackages() {
-        heading("Google services and components");
-        message("Review each package carefully. Hiding is reversible but does not delete the APK or its data. Removing core GMS components can break apps.");
-        if (Build.VERSION.SDK_INT < 21 || !isManaged()) {
-            message("Enroll DMDMFU as device owner or profile owner to use the hide/unhide controls. Standard mode cannot silently manage other apps.");
-        }
-        for (ApplicationInfo i : installedApps()) if (googlePackage(i.packageName)) addPackageRow(i, true);
-    }
-
     private void showAllPackages() {
         heading("Package manager");
-        message("Installed applications visible to this Android user/profile. System packages are marked; Android restricts what a normal app can change.");
-        for (ApplicationInfo i : installedApps()) addPackageRow(i, false);
+        message("Google services are included here and marked GMS. Use the filters or the three-dot menu on any package for actions.");
+        packageSearch = new EditText(this);
+        packageSearch.setSingleLine(true);
+        packageSearch.setHint("Search app name or package ID");
+        content.addView(packageSearch);
+        LinearLayout filters = new LinearLayout(this);
+        filters.setOrientation(LinearLayout.HORIZONTAL);
+        addFilter(filters, "All", 0);
+        addFilter(filters, "GMS", 1);
+        addFilter(filters, "System", 2);
+        addFilter(filters, "User", 3);
+        content.addView(filters);
+        button("Refresh package list", () -> renderPackageRows(packageSearch.getText().toString()));
+        packageSearch.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) { renderPackageRows(s.toString()); }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+        renderPackageRows("");
     }
 
-    private void addPackageRow(ApplicationInfo info, boolean googleOnly) {
+    private void addFilter(LinearLayout parent, String label, int filter) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(10);
+        b.setPadding(dp(2), 0, dp(2), 0);
+        b.setOnClickListener(v -> {
+            packageFilter = filter;
+            renderPackageRows(packageSearch == null ? "" : packageSearch.getText().toString());
+        });
+        parent.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+    }
+
+    private void renderPackageRows(String query) {
+        if (content == null || page != 1) return;
+        int firstRow = 5;
+        while (content.getChildCount() > firstRow) content.removeViewAt(firstRow);
+        String q = query == null ? "" : query.trim().toLowerCase();
+        int shown = 0;
+        for (ApplicationInfo info : installedApps()) {
+            boolean system = (info.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+            boolean gms = googlePackage(info.packageName);
+            if (packageFilter == 1 && !gms) continue;
+            if (packageFilter == 2 && !system) continue;
+            if (packageFilter == 3 && system) continue;
+            if (!q.isEmpty() && !label(info).toLowerCase().contains(q) && !info.packageName.toLowerCase().contains(q)) continue;
+            addPackageRow(info);
+            shown++;
+        }
+        if (shown == 0) message("No packages match this filter.");
+    }
+
+    private void addPackageRow(ApplicationInfo info) {
         final String pkg = info.packageName;
         boolean system = (info.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+        boolean gms = googlePackage(pkg);
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(9), 0, dp(9));
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+        LinearLayout details = new LinearLayout(this);
+        details.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this);
-        name.setText(label(info) + (system ? " • system" : " • user"));
-        name.setTextSize(16); name.setTypeface(null, 1); row.addView(name);
-        TextView detail = new TextView(this);
-        detail.setText(pkg + (info.enabled ? "" : " • disabled"));
-        detail.setTextSize(12); row.addView(detail);
-        Button launch = new Button(this); launch.setText("Open app");
-        launch.setOnClickListener(v -> {
-            Intent intent = getPackageManager().getLaunchIntentForPackage(pkg);
-            if (intent != null) startActivity(intent);
-            else Toast.makeText(this, "No launch activity", Toast.LENGTH_SHORT).show();
-        });
-        row.addView(launch);
-        if (Build.VERSION.SDK_INT >= 21 && isManaged()) {
-            try {
-                boolean hidden = dpm.isApplicationHidden(admin, pkg);
-                Button toggle = new Button(this);
-                toggle.setText(hidden ? "Unhide" : "Hide");
-                toggle.setOnClickListener(v -> {
-                    try {
-                        boolean ok = dpm.setApplicationHidden(admin, pkg, !hidden);
-                        Toast.makeText(this, ok ? "Package state changed" : "Android rejected the change", Toast.LENGTH_LONG).show();
-                        showPage(page);
-                    } catch (Exception e) { toastError(e); }
-                });
-                row.addView(toggle);
-            } catch (Exception ignored) {}
-        }
-        View line = new View(this); line.setBackgroundColor(0xFFDDDDDD);
-        row.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
+        name.setText(label(info) + (gms ? "  • GMS/Google" : "") + (system ? "  • system" : "  • user"));
+        name.setTextSize(15);
+        name.setTypeface(null, 1);
+        details.addView(name);
+        TextView id = new TextView(this);
+        id.setText(pkg + (info.enabled ? "" : " • disabled"));
+        id.setTextSize(11);
+        details.addView(id);
+        row.addView(details, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button menu = new Button(this);
+        menu.setText("⋮");
+        menu.setTextSize(22);
+        menu.setContentDescription("Actions for " + label(info));
+        menu.setOnClickListener(v -> showPackageMenu(menu, info));
+        row.addView(menu, new LinearLayout.LayoutParams(dp(52), dp(48)));
         content.addView(row);
+        View line = new View(this);
+        line.setBackgroundColor(0xFFDDDDDD);
+        content.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
+    }
+
+    private void showPackageMenu(View anchor, ApplicationInfo info) {
+        final String pkg = info.packageName;
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenu().add("Open app");
+        popup.getMenu().add("App details");
+        popup.getMenu().add("Copy package ID");
+        boolean hidden = false;
+        if (Build.VERSION.SDK_INT >= 21 && isManaged()) {
+            try { hidden = dpm.isApplicationHidden(admin, pkg); } catch (Exception ignored) {}
+            popup.getMenu().add(hidden ? "Unhide package" : "Hide package");
+        }
+        final boolean wasHidden = hidden;
+        popup.setOnMenuItemClickListener(item -> {
+            String action = item.getTitle().toString();
+            if (action.equals("Open app")) {
+                Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                if (launch != null) startActivity(launch);
+                else Toast.makeText(this, "No launch activity", Toast.LENGTH_SHORT).show();
+            } else if (action.equals("App details")) {
+                Intent details = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+                startActivity(details);
+            } else if (action.equals("Copy package ID")) {
+                ClipboardManager clipboard = (ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(ClipData.newPlainText("Package ID", pkg));
+                Toast.makeText(this, "Package ID copied", Toast.LENGTH_SHORT).show();
+            } else if (action.equals("Hide package") || action.equals("Unhide package")) {
+                try {
+                    boolean ok = dpm.setApplicationHidden(admin, pkg, !wasHidden);
+                    Toast.makeText(this, ok ? "Package state updated" : "Android rejected the change", Toast.LENGTH_LONG).show();
+                    showPage(1);
+                } catch (Exception e) { toastError(e); }
+            }
+            return true;
+        });
+        popup.show();
     }
 
     private void showInstaller() {
