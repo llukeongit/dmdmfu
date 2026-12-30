@@ -66,12 +66,13 @@ public class MainActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
         updateStatus();
-        showPage(0);
+        showPage(1);
     }
 
     @Override protected void onResume() {
         super.onResume();
         if (status != null) updateStatus();
+        if (page == 1 && content != null) showPage(1);
     }
 
     private void addTab(LinearLayout tabs, String label, int target) {
