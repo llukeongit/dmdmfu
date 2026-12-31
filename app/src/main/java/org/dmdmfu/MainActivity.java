@@ -605,7 +605,7 @@ public class MainActivity extends Activity {
                 try {
                     IntentFilter filter = new IntentFilter(Intent.ACTION_SEND);
                     filter.addCategory(Intent.CATEGORY_DEFAULT);
-                    filter.setType("text/plain");
+                    filter.addDataType("text/plain");
                     dpm.addCrossProfileIntentFilter(admin, filter, direction);
                     Toast.makeText(this, "Cross-profile text route enabled", Toast.LENGTH_LONG).show();
                 } catch (Exception e) { toastError(e); }
