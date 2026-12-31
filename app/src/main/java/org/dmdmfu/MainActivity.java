@@ -250,6 +250,11 @@ public class MainActivity extends Activity {
                 try { blocked = dpm.isUninstallBlocked(admin, pkg); } catch (Exception ignored) {}
             }
             popup.getMenu().add(blocked ? "Allow uninstall" : "Block uninstall");
+            if (Build.VERSION.SDK_INT >= 24) {
+                boolean suspended = false;
+                try { suspended = dpm.isPackageSuspended(admin, pkg); } catch (Exception ignored) {}
+                popup.getMenu().add(suspended ? "Resume app" : "Suspend app");
+            }
         }
         final boolean wasHidden = hidden;
         popup.setOnMenuItemClickListener(item -> {
@@ -276,6 +281,14 @@ public class MainActivity extends Activity {
                     boolean block = action.equals("Block uninstall");
                     dpm.setUninstallBlocked(admin, pkg, block);
                     Toast.makeText(this, block ? "Uninstall blocked by Android policy" : "Uninstall allowed", Toast.LENGTH_LONG).show();
+                    showPage(1);
+                } catch (Exception e) { toastError(e); }
+            } else if (action.equals("Suspend app") || action.equals("Resume app")) {
+                try {
+                    boolean suspend = action.equals("Suspend app");
+                    String[] failed = dpm.setPackagesSuspended(admin, new String[]{pkg}, suspend);
+                    if (failed != null && failed.length > 0) Toast.makeText(this, "Android could not change: " + failed[0], Toast.LENGTH_LONG).show();
+                    else Toast.makeText(this, suspend ? "App suspended" : "App resumed", Toast.LENGTH_LONG).show();
                     showPage(1);
                 } catch (Exception e) { toastError(e); }
             }
