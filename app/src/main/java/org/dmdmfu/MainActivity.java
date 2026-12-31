@@ -9,10 +9,14 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.LauncherApps;
+import android.content.pm.LauncherActivityInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
+import android.os.UserHandle;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -376,12 +380,84 @@ public class MainActivity extends Activity {
         } else {
             message("DMDMFU is not currently a device owner or profile owner. There is no managed enrollment to remove from here.");
         }
+        heading("Work profile app transfer");
+        if (Build.VERSION.SDK_INT >= 28 && dpm.isProfileOwnerApp(getPackageName())) {
+            message("Bring apps from the personal (mainland) profile into this work profile. Android installs an existing copy for the work-profile user; it does not move personal app data or merge accounts. Only apps already present on the device and exposed by Android's launcher profile API can be listed.");
+            button("Load apps from personal profile", () -> showPersonalProfileApps());
+        } else if (dpm.isProfileOwnerApp(getPackageName())) {
+            message("App transfer requires Android 9 (API 28) or later.");
+        } else {
+            message("This feature appears when DMDMFU is provisioned as the work-profile owner. It is not available in standard app mode.");
+        }
         heading("Package policy");
         message("Use each package three-dot menu to block or allow uninstall, or hide/unhide it. Policies are limited to the managed device or profile.");
         heading("App information");
         message("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
         message("DMDMFU package: " + getPackageName());
         button("Open Android app settings", () -> startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+    }
+
+    private void showPersonalProfileApps() {
+        if (Build.VERSION.SDK_INT < 28 || !dpm.isProfileOwnerApp(getPackageName())) {
+            message("This requires Android 9+ and an active profile-owner enrollment.");
+            return;
+        }
+        heading("Apps available in personal profile");
+        try {
+            LauncherApps launcher = (LauncherApps) getSystemService(Context.LAUNCHER_APPS_SERVICE);
+            if (launcher == null) {
+                message("Android's launcher profile service is unavailable.");
+                return;
+            }
+            List<UserHandle> profiles = launcher.getProfiles();
+            UserHandle personal = null;
+            UserHandle current = Process.myUserHandle();
+            for (UserHandle user : profiles) {
+                if (!user.equals(current)) {
+                    personal = user;
+                    break;
+                }
+            }
+            if (personal == null) {
+                message("Android did not expose a separate personal profile to this work-profile app.");
+                return;
+            }
+            List<LauncherActivityInfo> activities = launcher.getActivityList(null, personal);
+            java.util.LinkedHashMap<String, String> apps = new java.util.LinkedHashMap<>();
+            for (LauncherActivityInfo activity : activities) {
+                String pkg = activity.getApplicationInfo().packageName;
+                if (!pkg.equals(getPackageName()) && !apps.containsKey(pkg)) {
+                    CharSequence label = activity.getLabel();
+                    apps.put(pkg, label == null ? pkg : label.toString());
+                }
+            }
+            if (apps.isEmpty()) {
+                message("No launchable personal-profile apps were exposed by Android.");
+                return;
+            }
+            message("Select an app to install its existing package into the work profile. Android may still require the app to be available for this device/user.");
+            for (java.util.Map.Entry<String, String> entry : apps.entrySet()) {
+                final String pkg = entry.getKey();
+                Button install = new Button(this);
+                install.setText("Add " + entry.getValue() + " to work profile");
+                install.setOnClickListener(v -> {
+                    try {
+                        boolean installed = dpm.installExistingPackage(admin, pkg);
+                        Toast.makeText(this, installed ? "App added to work profile" : "Android could not install this app in the work profile", Toast.LENGTH_LONG).show();
+                    } catch (Exception e) {
+                        toastError(e);
+                    }
+                });
+                content.addView(install);
+                TextView id = new TextView(this);
+                id.setText(pkg);
+                id.setTextSize(11);
+                content.addView(id);
+            }
+        } catch (Exception e) {
+            toastError(e);
+            message("Android did not allow access to the personal-profile app list.");
+        }
     }
 
     private void confirmManagementWipe(boolean fullDevice) {
