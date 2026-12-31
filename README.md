@@ -15,8 +15,7 @@ DMDMFU is an open-source Android Device Policy Controller (DPC) prototype. Its g
 
 ## Android compatibility
 
-- App install minimum: **API 19 / Android 4.4**.
-- Google-app hide/unhide management: **API 21 / Android 5.0 and newer**, because that is when the method became available.
+- App install minimum: **API 21 / Android 5.0**.
 - Current microG GmsCore source sets androidMinSdk = 19; actual microG functionality still depends on ROM support, including signature spoofing. See the [microG system requirements](https://github.com/microg/GmsCore/wiki).
 
 ## Build
