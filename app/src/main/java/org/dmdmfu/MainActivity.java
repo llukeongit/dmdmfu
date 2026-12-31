@@ -1,6 +1,7 @@
 package org.dmdmfu;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -58,6 +59,7 @@ public class MainActivity extends Activity {
         addTab(tabs, "Packages", 1);
         addTab(tabs, "Installer", 2);
         addTab(tabs, "Enterprise", 3);
+        addTab(tabs, "Settings", 4);
         root.addView(tabs);
         ScrollView scroll = new ScrollView(this);
         content = new LinearLayout(this);
@@ -99,7 +101,8 @@ public class MainActivity extends Activity {
         content.removeAllViews();
         if (target == 1) showAllPackages();
         else if (target == 2) showInstaller();
-        else showEnterprise();
+        else if (target == 3) showEnterprise();
+        else showSettings();
     }
 
     private void heading(String text) {
@@ -232,6 +235,11 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 21 && isManaged()) {
             try { hidden = dpm.isApplicationHidden(admin, pkg); } catch (Exception ignored) {}
             popup.getMenu().add(hidden ? "Unhide package" : "Hide package");
+            boolean blocked = false;
+            if (Build.VERSION.SDK_INT >= 28) {
+                try { blocked = dpm.isUninstallBlocked(admin, pkg); } catch (Exception ignored) {}
+            }
+            popup.getMenu().add(blocked ? "Allow uninstall" : "Block uninstall");
         }
         final boolean wasHidden = hidden;
         popup.setOnMenuItemClickListener(item -> {
@@ -251,6 +259,13 @@ public class MainActivity extends Activity {
                 try {
                     boolean ok = dpm.setApplicationHidden(admin, pkg, !wasHidden);
                     Toast.makeText(this, ok ? "Package state updated" : "Android rejected the change", Toast.LENGTH_LONG).show();
+                    showPage(1);
+                } catch (Exception e) { toastError(e); }
+            } else if (action.equals("Block uninstall") || action.equals("Allow uninstall")) {
+                try {
+                    boolean block = action.equals("Block uninstall");
+                    dpm.setUninstallBlocked(admin, pkg, block);
+                    Toast.makeText(this, block ? "Uninstall blocked by Android policy" : "Uninstall allowed", Toast.LENGTH_LONG).show();
                     showPage(1);
                 } catch (Exception e) { toastError(e); }
             }
@@ -305,24 +320,6 @@ public class MainActivity extends Activity {
         message("Policy controls require device-owner status for device-wide effects. Profile-owner policies apply only inside the managed profile. Unsupported APIs are shown as unavailable on older Android versions.");
         message("Enrollment: " + (isOwner() ? "Device owner" : dpm.isProfileOwnerApp(getPackageName()) ? "Profile owner" : "Not enrolled"));
 
-        heading("DMDMFU uninstall protection");
-        if (Build.VERSION.SDK_INT >= 21 && isOwner()) {
-            message("Device-owner policy can block ordinary uninstall of DMDMFU itself. This is not system-app status and does not prevent removal through a factory reset or privileged system/ADB intervention.");
-            button("Protect DMDMFU from uninstall", () -> {
-                try {
-                    dpm.setUninstallBlocked(admin, getPackageName(), true);
-                    Toast.makeText(this, "Uninstall blocked by device-owner policy", Toast.LENGTH_LONG).show();
-                } catch (Exception e) { toastError(e); }
-            });
-            button("Allow DMDMFU uninstall", () -> {
-                try {
-                    dpm.setUninstallBlocked(admin, getPackageName(), false);
-                    Toast.makeText(this, "Uninstall protection removed", Toast.LENGTH_LONG).show();
-                } catch (Exception e) { toastError(e); }
-            });
-        } else {
-            message("Available only after DMDMFU is provisioned as device owner on Android 5.0 or newer. Legacy device-admin activation or profile-owner status does not provide this device-wide self-protection.");
-        }
         if (!isManaged()) {
             button("Open device admin activation", () -> {
                 Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
@@ -366,6 +363,36 @@ public class MainActivity extends Activity {
         message("Available for future modules: managed configurations, app allow/deny lists, lock-task/kiosk mode, persistent preferred activities, cross-profile intent filters, password quality and expiration policies, key/certificate installation, Wi-Fi configuration, delegated scopes, organization-owned profile controls, and security logging. Each API has Android-version and owner-role restrictions.");
     }
 
+    private void showSettings() {
+        heading("Settings");
+        message("Device management settings and maintenance actions.");
+        heading("Remove device management");
+        if (Build.VERSION.SDK_INT >= 21 && isOwner()) {
+            message("This action performs an Android-authorized factory reset. It erases user data and installed apps, removes DMDMFU device-owner management as part of the reset, and cannot be undone. Back up anything important first.");
+            button("Remove MDM app — wipe device", () -> confirmManagementWipe(true));
+        } else if (Build.VERSION.SDK_INT >= 21 && dpm.isProfileOwnerApp(getPackageName())) {
+            message("This removes the managed work profile and its data. Personal-profile data is not intended to be erased.");
+            button("Remove work profile management", () -> confirmManagementWipe(false));
+        } else {
+            message("DMDMFU is not currently a device owner or profile owner. There is no managed enrollment to remove from here.");
+        }
+        heading("Package policy");
+        message("Use each package three-dot menu to block or allow uninstall, or hide/unhide it. Policies are limited to the managed device or profile.");
+        heading("App information");
+        message("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
+        message("DMDMFU package: " + getPackageName());
+        button("Open Android app settings", () -> startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+    }
+
+    private void confirmManagementWipe(boolean fullDevice) {
+        String title = fullDevice ? "Factory reset this device?" : "Remove managed work profile?";
+        String body = fullDevice ? "This erases the device user data and apps. DMDMFU management is removed by the reset. This cannot be undone." : "This removes the managed work profile and erases its apps and data. Personal-profile data is not intended to be erased.";
+        new AlertDialog.Builder(this).setTitle(title).setMessage(body)
+                .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
+                .setPositiveButton(fullDevice ? "Wipe device" : "Remove work profile", (dialog, which) -> {
+                    try { dpm.wipeData(0); } catch (Exception e) { toastError(e); }
+                }).show();
+    }
     private interface BoolGet { boolean get(); }
     private interface BoolSet { void set(boolean value); }
 
