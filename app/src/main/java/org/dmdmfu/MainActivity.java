@@ -261,7 +261,7 @@ public class MainActivity extends Activity {
 
     private void showInstaller() {
         heading("APK installer");
-        message("Choose an APK from local storage. Android's system installer will verify it and ask for confirmation. DMDMFU does not bypass Android's install protections.");
+        message("Choose an APK from local storage. DMDMFU hands it to Android's system package installer, which performs the install flow and any required verification or user confirmation. Device-owner status does not grant silent installation or privileged system-app placement.");
         button("Choose APK", () -> {
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             pick.setType("application/vnd.android.package-archive");
@@ -304,6 +304,25 @@ public class MainActivity extends Activity {
         heading("Android Enterprise controls");
         message("Policy controls require device-owner status for device-wide effects. Profile-owner policies apply only inside the managed profile. Unsupported APIs are shown as unavailable on older Android versions.");
         message("Enrollment: " + (isOwner() ? "Device owner" : dpm.isProfileOwnerApp(getPackageName()) ? "Profile owner" : "Not enrolled"));
+
+        heading("DMDMFU uninstall protection");
+        if (Build.VERSION.SDK_INT >= 21 && isOwner()) {
+            message("Device-owner policy can block ordinary uninstall of DMDMFU itself. This is not system-app status and does not prevent removal through a factory reset or privileged system/ADB intervention.");
+            button("Protect DMDMFU from uninstall", () -> {
+                try {
+                    dpm.setUninstallBlocked(admin, getPackageName(), true);
+                    Toast.makeText(this, "Uninstall blocked by device-owner policy", Toast.LENGTH_LONG).show();
+                } catch (Exception e) { toastError(e); }
+            });
+            button("Allow DMDMFU uninstall", () -> {
+                try {
+                    dpm.setUninstallBlocked(admin, getPackageName(), false);
+                    Toast.makeText(this, "Uninstall protection removed", Toast.LENGTH_LONG).show();
+                } catch (Exception e) { toastError(e); }
+            });
+        } else {
+            message("Available only after DMDMFU is provisioned as device owner on Android 5.0 or newer. Legacy device-admin activation or profile-owner status does not provide this device-wide self-protection.");
+        }
         if (!isManaged()) {
             button("Open device admin activation", () -> {
                 Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
